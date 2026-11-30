@@ -37,6 +37,7 @@ const DEFAULTS = {
   battery_soc: '', battery_power: '', battery_invert: false,
   battery_kwh: 0, battery_min_soc: 5,
   battery_max_charge_w: 0,                       // potenza massima di carica (W), per la previsione del tramonto; 0 = nessun limite
+  ac_filters: [],                                // promemoria pulizia filtri: [{ name, hours: sensor.ore, base: input_number.base, script: script.pulito }]
   battery_hide: '', humidity_high: 65, airing: true, climate_exclude: '',
   forecast_factor: '',
   windows: [],
@@ -2370,10 +2371,10 @@ class IsolaCard extends HTMLElement {
       g[kind] = kind === 'h' ? (u === 'min' ? v / 60 : u === 'd' ? v * 24 : v) : v;
     });
     const rows = Object.values(grp).sort((a, b) => (a.pct ?? 100) - (b.pct ?? 100)).map(g => { const p = g.pct; return `<button class="crow" data-act="more" data-id="${g.id}"><span class="cn">${esc(g.rob)} · ${esc(g.part)}<small>${g.h !== undefined ? ' · ' + nf(g.h) + ' h' : ''}</small></span>${p !== undefined ? `<span class="row" style="gap:8px;width:120px"><span class="bar" style="flex:1"><i style="width:${Math.max(2, p)}%;background:${p <= 15 ? 'var(--coral)' : p <= 30 ? 'var(--sun)' : 'var(--sea)'}"></i></span><b style="font-size:13px;min-width:38px;text-align:right">${nf(p)}%</b></span>` : ''}</button>`; });
-    [['camera', 'camera'], ['cameretta', 'cameretta']].forEach(([k, l]) => {
-      const t = this._n('sensor.clima_' + k + '_ore', NaN), b = this._n('input_number.filtro_clima_' + k + '_base', NaN); if (isNaN(t) || isNaN(b)) return;
-      const h = Math.max(t - b, 0), lim = 150, armed = this._armed === 'al:script.filtro_clima_' + k + '_pulito';
-      rows.push(`<div class="crow"><span class="cn">Filtro clima ${l}<small> · ${nf(h)} h su ${lim}</small></span><button class="pbtn${armed ? ' warn' : ' ghost'}" data-act="alrun" data-id="script.filtro_clima_${k}_pulito">${armed ? 'Conferma' : 'Pulito'}</button></div>`);
+    (c.ac_filters || []).forEach(f => {
+      const l = f.name || 'clima', t = this._n(f.hours, NaN), b = this._n(f.base, NaN); if (isNaN(t) || isNaN(b)) return;
+      const h = Math.max(t - b, 0), lim = 150, armed = this._armed === 'al:' + f.script;
+      rows.push(`<div class="crow"><span class="cn">Filtro clima ${l}<small> · ${nf(h)} h su ${lim}</small></span><button class="pbtn${armed ? ' warn' : ' ghost'}" data-act="alrun" data-id="${esc(f.script)}">${armed ? 'Conferma' : 'Pulito'}</button></div>`);
     });
     return rows.length ? `<section class="card" style="gap:0;padding:4px 18px"><span class="lab" style="padding:12px 0 4px">Manutenzione</span>${rows.join('')}</section>` : '';
   }
@@ -2477,10 +2478,10 @@ class IsolaCard extends HTMLElement {
       const sp = g.pct !== undefined ? (g.pct <= 5 ? 3 : g.pct <= 15 ? 2 : 0) : 0, sh = g.h !== undefined ? (g.h <= 8 ? 3 : g.h <= 24 ? 2 : 0) : 0, sev = Math.max(sp, sh);
       if (sev >= 2) items.push({ sev, icon: 'broom', t: `${g.rob}: ${g.part} da cambiare`, s: [g.pct !== undefined ? Math.round(g.pct) + '% di vita residua' : '', g.h !== undefined ? Math.round(g.h) + ' h residue' : ''].filter(Boolean).join(' · ') });
     });
-    [['camera', 'camera'], ['cameretta', 'cameretta']].forEach(([k, l]) => {
-      const t = this._n('sensor.clima_' + k + '_ore', NaN), b = this._n('input_number.filtro_clima_' + k + '_base', NaN); if (isNaN(t) || isNaN(b)) return;
+    (c.ac_filters || []).forEach(f => {
+      const l = f.name || 'clima', t = this._n(f.hours, NaN), b = this._n(f.base, NaN); if (isNaN(t) || isNaN(b)) return;
       const h = Math.max(t - b, 0), lim = 150; if (h < lim) return;
-      items.push({ sev: 2, icon: 'fan', t: 'Filtro condizionatore ' + l, s: `${nf(h)} h dall'ultima pulizia`, act: 'script.filtro_clima_' + k + '_pulito', actLabel: 'Pulito' });
+      items.push({ sev: 2, icon: 'fan', t: 'Filtro condizionatore ' + l, s: `${nf(h)} h dall'ultima pulizia`, act: f.script, actLabel: 'Pulito' });
     });
     // sistema
     const ids = Object.keys(S).filter(id => id.startsWith('sensor.'));

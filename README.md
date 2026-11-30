@@ -297,6 +297,7 @@ Tutto quello che scrivi nella card ha la precedenza su ciò che Isola trova da s
 | `humidity_high` | `65` | Sopra questa umidità media in casa compare l'avviso "Umidità alta" |
 | `climate_exclude` | `'cantina|bagno'` | Sensori di temperatura e umidità da non contare come "dentro casa" (esterno, cantina, garage e frigo sono già esclusi) |
 | `airing` | `false` | Spegne il riconoscimento di quando stai arieggiando |
+| `ac_filters` | `[{ name: Camera, hours: sensor.condizionatore_ore, base: input_number.filtro_base, script: script.filtro_pulito }]` | Promemoria per pulire i filtri dei condizionatori (ore di funzionamento, base all'ultima pulizia e script che la registra) |
 | `scenes` | vedi sotto | Pulsanti scena (Esco, Notte, …) |
 | `waste` | `{ today: sensor.raccolta_oggi, tomorrow: sensor.raccolta_domani, from: 17, to: 20 }` | Raccolta differenziata nel calendario della Home (i due sensori dicono cosa si espone oggi e domani) |
 | `calendars` | `[{ entity: calendar.famiglia, name: Famiglia, color: '#5ED3C3' }]` | Calendari da mostrare (se non lo scrivi: tutti quelli di Home Assistant) |

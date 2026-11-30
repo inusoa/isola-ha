@@ -297,6 +297,7 @@ Anything you write in the card overrides what Isola detects. To turn off automat
 | `humidity_high` | `65` | Above this average indoor humidity the "High humidity" alert appears |
 | `climate_exclude` | `'cellar|bath'` | Temperature/humidity sensors not to count as "indoors" (outdoor, cellar, garage and fridge are already excluded) |
 | `airing` | `false` | Turns off airing detection |
+| `ac_filters` | `[{ name: Bedroom, hours: sensor.ac_hours, base: input_number.filter_base, script: script.filter_cleaned }]` | Reminder to clean A/C filters (running hours, base at last cleaning and a script that records it) |
 | `scenes` | see below | Scene buttons (Leaving, Night, …) |
 | `waste` | `{ today: sensor.waste_today, tomorrow: sensor.waste_tomorrow, from: 17, to: 20 }` | Waste collection in the Home calendar (the two sensors say what goes out today and tomorrow) |
 | `calendars` | `[{ entity: calendar.family, name: Family, color: '#5ED3C3' }]` | Calendars to show (if omitted: all your Home Assistant calendars) |
