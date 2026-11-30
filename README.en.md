@@ -49,6 +49,7 @@ From Isola you open Isola Live with one tap: the same home, on any screen.
 - **The house that learns:** it looks at the last four weeks and suggests what you usually do at that time ("Around 19:40 you usually turn on the sofa lamp."). It only suggests: you decide with a tap, and every habit can be switched off.
 - **Diary:** who left and came back, doorbell, locks, alarm, robots and washer, hour by hour. When an integration drops and reconnects, no fake events appear.
 - **Talk to the house:** Assist inside Isola, typed or spoken, with replies read aloud if you like.
+- **Air and batteries:** if the average indoor humidity is high it says so, and if you are airing at that moment (an open window or, even without window sensors, temperature and humidity dropping suddenly) it tells you for how long instead of raising the alarm. Batteries are listed one per device, without the home battery and without calculated sensors.
 - **Energy:** real-time flow sun → house → battery → grid, device consumption, today's production, bill and history. The **plan for the day** shows the expected sun, how long the battery will last and the best time to run the washer and dishwasher.
 - **Security:** alarm in one tap, cameras, open doors and windows, locks.
 - **Rooms:** every Home Assistant area becomes a room with its own crop of the photo, lights (with brightness slider), climate, TV and devices. The heating thermostat is recognised automatically, with **Manual** and **Program**.
@@ -291,6 +292,11 @@ Anything you write in the card overrides what Isola detects. To turn off automat
 | `pv_power` / `pv_today` | `sensor.inverter_power` | Solar: current power and today's yield (if you leave it out, the Energy dashboard's power sensor is used) |
 | `battery_soc` / `battery_power` | `sensor.battery_level` | Home battery: level (%) and power |
 | `battery_invert` | `true` | If your battery reports charging as negative |
+| `battery_max_charge_w` | `3500` | Maximum battery charging power: makes the "At sunset ≈ X%" forecast more realistic |
+| `battery_hide` | `'_2$|old'` | Regex to hide duplicate or unwanted sensors from batteries and alerts (the home battery is already excluded) |
+| `humidity_high` | `65` | Above this average indoor humidity the "High humidity" alert appears |
+| `climate_exclude` | `'cellar|bath'` | Temperature/humidity sensors not to count as "indoors" (outdoor, cellar, garage and fridge are already excluded) |
+| `airing` | `false` | Turns off airing detection |
 | `scenes` | see below | Scene buttons (Leaving, Night, …) |
 | `waste` | `{ today: sensor.waste_today, tomorrow: sensor.waste_tomorrow, from: 17, to: 20 }` | Waste collection in the Home calendar (the two sensors say what goes out today and tomorrow) |
 | `calendars` | `[{ entity: calendar.family, name: Family, color: '#5ED3C3' }]` | Calendars to show (if omitted: all your Home Assistant calendars) |

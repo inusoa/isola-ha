@@ -5,7 +5,7 @@ import './isola-ui.js';
  * Isola Live  = tablet a parete o hub fisso (type: custom:isola-live)
  * Si configura da sola dalle aree e dai dispositivi di Home Assistant; ogni voce si può cambiare nel YAML della card.
  */
-const VERSION = '1.0.0-beta.11';
+const VERSION = '1.0.0-beta.12';
 let IMG_W = 1364, IMG_H = 768;
 // ritagli delle stanze sulla foto della casa: room_crops: { Soggiorno: [x0, y0, x1, y1] } (pixel della foto)
 const applyCrops = c => { const K = c.room_crops || {}; (c.rooms || []).forEach(r => { if (K[r.name]) r.crop = K[r.name]; }); return c; };
@@ -36,6 +36,8 @@ const DEFAULTS = {
   pv_today: '',
   battery_soc: '', battery_power: '', battery_invert: false,
   battery_kwh: 0, battery_min_soc: 5,
+  battery_max_charge_w: 0,                       // potenza massima di carica (W), per la previsione del tramonto; 0 = nessun limite
+  battery_hide: '', humidity_high: 65, airing: true, climate_exclude: '',
   forecast_factor: '',
   windows: [],
   people: [],
@@ -155,6 +157,8 @@ const nf = (v, d = 0) => Number(v).toLocaleString(i18nLoc(), { minimumFractionDi
 const hhmm = d => d.toLocaleTimeString(i18nLoc(), { hour: '2-digit', minute: '2-digit' });
 const BAD = /^(unknown|unavailable|none|)$/i;
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+// entità calcolate da Home Assistant stesso (template, statistiche…): non sono dispositivi che possono "andare offline"
+const CALC = new Set(['template', 'statistics', 'derivative', 'integration', 'utility_meter', 'min_max', 'trend', 'threshold', 'history_stats', 'filter', 'group', 'generic_hygrostat', 'generic_thermostat']);
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const dayName = (d, now = new Date()) => { const t = new Date(now); if (sameDay(d, t)) return 'oggi'; t.setDate(t.getDate() + 1); if (sameDay(d, t)) return 'domani'; return GIORNI[d.getDay()]; };
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -898,7 +902,7 @@ class IsolaCard extends HTMLElement {
   _houseW() {
     if (this._hw && Date.now() - this._hw.t < 5000) return this._hw.v;
     const S = this._hass.states;
-    const SKIP = /inverter|saved|risparmi|forecast|energy_production|solar_production|energy_current_hour|energy_next|battery|batteria|batteries|difference|differenza|daily|monthly|weekly|yearly|today|yesterday|(^|[_\s])(day|week|month|year)($|[_\s])/i;
+    const SKIP = /inverter|saved|risparmi|forecast|energy_production|solar_production|energy_current_hour|energy_next|battery|batteria|batteries|difference|differenza|daily|monthly|weekly|yearly|today|yesterday|consumo_casa|casa_dal|house_?(energy|consumption)|home_?(energy|consumption)|total_?consumption|bolletta|bill(ing)?|tariff|tariffa|(^|[_\s])(day|week|month|year)($|[_\s])/i;
     let tot = 0, n = 0;
     for (const id in S) {
       if (!id.startsWith('sensor.')) continue;
@@ -1287,7 +1291,7 @@ class IsolaCard extends HTMLElement {
     const key = '_rows_' + cls, ttl = cls === 'power' ? 5000 : 30000;
     if (this[key] && Date.now() - this[key].t < ttl) return this[key].v;
     const S = this._hass.states;
-    const SKIP = /inverter|saved|risparmi|forecast|energy_production|solar_production|energy_current_hour|energy_next|battery|batteria|batteries|difference|differenza|daily|monthly|weekly|yearly|today|yesterday|(^|[_\s])(day|week|month|year)($|[_\s])/i;
+    const SKIP = /inverter|saved|risparmi|forecast|energy_production|solar_production|energy_current_hour|energy_next|battery|batteria|batteries|difference|differenza|daily|monthly|weekly|yearly|today|yesterday|consumo_casa|casa_dal|house_?(energy|consumption)|home_?(energy|consumption)|total_?consumption|bolletta|bill(ing)?|tariff|tariffa|(^|[_\s])(day|week|month|year)($|[_\s])/i;
     const clean = s => (s || '').replace(/\s+(real.?time power( consumption)?|total energy( consumption)?|energy consumption|potenza|power|energia elettrica|energia|energy)$/i, '');
     const out = [];
     for (const id in S) {
@@ -1460,7 +1464,19 @@ class IsolaCard extends HTMLElement {
     const c = this._config; if (isNaN(bt.soc)) return ['Batteria', '–'];
     const kwh = (+c.battery_kwh || 7) * 1000, bp = bt.p || 0;
     if (bt.soc >= 99) return ['Batteria', 'piena'];
-    if (bp > 20) { const h = (100 - bt.soc) / 100 * kwh / bp; return h > 14 ? ['Batteria', 'si carica'] : ['Piena alle', hhmm(new Date(now.getTime() + h * 3600000))]; }
+    if (bp > 20) {
+      // con la previsione del sole: non basta guardare quanto carica adesso, il sole cala nel pomeriggio
+      const P = this._planData(now), st = this._sunTimes();
+      if (P && P.hasFc && !P.loading && P.soc !== null) {
+        if (P.fullAt && sameDay(P.fullAt, now) && P.fullAt > now && !(st && st.up && st.set && P.fullAt > st.set)) return ['Piena alle', hhmm(P.fullAt)];
+        if (st && st.up && st.set && sameDay(st.set, now)) {
+          const hs = (st.set - new Date(now).setHours(0, 0, 0, 0)) / 3600000, i = Math.floor(hs), a = P.proj[i], b = P.proj[i + 1];
+          const v = a == null ? null : b == null ? a : a + (b - a) * (hs - i);
+          if (v !== null) return v >= 98 ? ['Batteria', 'piena entro sera'] : ['Al tramonto', '≈ ' + Math.round(v) + '%'];
+        }
+      }
+      const h = (100 - bt.soc) / 100 * kwh / bp; return h > 14 ? ['Batteria', 'si carica'] : ['Piena alle', hhmm(new Date(now.getTime() + h * 3600000))];
+    }
     if (bp < -20) { const h = Math.max(0, bt.soc - (+c.battery_min_soc || 0)) / 100 * kwh / -bp; return h > 20 ? ['Batteria', 'si scarica'] : ['Dura fino alle', hhmm(new Date(now.getTime() + h * 3600000))]; }
     return ['Batteria', 'in attesa'];
   }
@@ -1613,7 +1629,7 @@ class IsolaCard extends HTMLElement {
     return `<section class="card" aria-label="Energia per dispositivo" style="gap:2px">${head}
       ${list.length ? list.map(x => `<button class="prow erow" data-act="more" data-id="${esc(x.id)}"><span class="row" style="gap:8px;min-width:0"><span class="pn">${esc(x.name)}</span>${x.est ? '<span class="chip">stima</span>' : ''}</span><span class="row" style="gap:8px"><span class="bar" style="height:5px;flex:1"><i style="width:${Math.max(3, x.s[tab] / mx * 100).toFixed(0)}%;background:var(--sun)"></i></span><b>${nf(x.s[tab], tab === 't' ? 2 : 1)} kWh</b></span></button>`).join('')
         : '<p class="mut" style="margin:8px 0">Nessun consumo registrato</p>'}
-      ${list.length ? `<span class="foot">Totale ${per}: <b>${nf(tot, 1)} kWh</b> · ≈ ${nf(tot * p.acq, 2)} € al prezzo di acquisto</span>` : ''}
+      ${list.length ? `<span class="foot">Dispositivi con sensore ${per}: <b>${nf(tot, 1)} kWh</b> · ≈ ${nf(tot * p.acq, 2)} € al prezzo di acquisto</span>` : ''}
     </section>`;
   }
 
@@ -2291,12 +2307,12 @@ class IsolaCard extends HTMLElement {
     ids.forEach(id => {
       const st = S[id]; if (st.state !== 'unavailable' || !DOM.includes(id.split('.')[0]) || /^sensor\.iphone_/.test(id)) return;
       if (now - new Date(st.last_changed).getTime() < 600000) return;
-      const en = E[id]; if (en && (en.hidden || en.entity_category || en.platform === 'mobile_app')) return;
+      const en = E[id]; if (en && (en.hidden || en.entity_category || en.platform === 'mobile_app' || CALC.has(en.platform))) return;
       const dev = en && en.device_id ? DV[en.device_id] : null, key = dev ? en.device_id : id;
       (off[key] = off[key] || { name: dev ? (dev.name_by_user || dev.name || id) : (st.attributes.friendly_name || id), n: 0, id }).n++;
     });
-    const bats = ids.filter(id => id.startsWith('sensor.') && S[id].attributes.device_class === 'battery' && S[id].attributes.unit_of_measurement === '%' && val(id) !== null).sort((a, b) => val(a) - val(b));
-    const low = bats.filter(id => val(id) <= 20 && !/^sensor\.iphone_/.test(id));
+    const bats = this._batList().filter(x => !x.id.startsWith('binary_sensor.')).map(x => x.id);
+    const low = bats.filter(id => val(id) <= 20);
     const nProb = Object.keys(off).length + low.length + upd.length;
     this._set('y_title', nProb ? `${nProb} ${nProb === 1 ? 'cosa' : 'cose'} da controllare.` : 'Tutto in ordine.');
     const tile = (l, v, sub, id) => `<button class="tile" ${id ? `data-act="more" data-id="${id}"` : 'disabled'} style="border:0;text-align:left;cursor:pointer"><span>${l}</span><b class="disp" style="font-size:22px">${v}</b>${sub ? `<em>${sub}</em>` : ''}</button>`;
@@ -2363,6 +2379,82 @@ class IsolaCard extends HTMLElement {
   }
 
   // ================================================================ AVVISI (Casa)
+  // 1.0.0-beta.12 · batterie dei dispositivi: una per dispositivo, senza la batteria di casa né i sensori calcolati
+  _batList() {
+    if (this._bl && Date.now() - this._bl.t < 30000) return this._bl.v;
+    const S = this._hass.states, E = this._hass.entities || {}, c = this._config, home = new Set([this._batt().id, c.battery_soc].filter(Boolean));
+    let hide = null; try { hide = c.battery_hide ? new RegExp(c.battery_hide, 'i') : null; } catch (er) {}
+    const best = {};
+    Object.keys(S).forEach(id => {
+      const st = S[id], a = st.attributes || {}, en = E[id];
+      if (a.device_class !== 'battery' || home.has(id) || /^sensor\.iphone_/.test(id)) return;
+      if (en && (en.hidden || en.platform === 'mobile_app' || CALC.has(en.platform))) return;
+      if (/state_of_capacity|stato_della_capacita|capacity|inverter|state_of_charge|soc$/i.test(id) || (hide && (hide.test(id) || hide.test(a.friendly_name || '')))) return;
+      const bin = id.startsWith('binary_sensor.'), v = parseFloat(st.state);
+      if (bin ? st.state !== 'on' && st.state !== 'off' : (a.unit_of_measurement !== '%' || isNaN(v))) return;
+      const x = { id, name: (a.friendly_name || id).replace(/\s*(battery|batteria)( level)?$/i, ''), v: bin ? (st.state === 'on' ? 0 : 100) : v, bin: bin && st.state === 'on' };
+      const key = en && en.device_id ? en.device_id : id;
+      if (!best[key] || x.v < best[key].v) best[key] = x;   // lo stesso dispositivo con due sensori di batteria: conta il più scarico
+    });
+    const v = Object.values(best).sort((a, b) => a.v - b.v);
+    this._bl = { t: Date.now(), v }; return v;
+  }
+  // sensori di temperatura/umidità dentro casa (non fuori, cantina, garage, frigo…); climate_exclude è una regex per toglierne altri
+  _indoor(kind) {
+    this._inC = this._inC || {};
+    if (this._inC[kind] && Date.now() - this._inC[kind].t < 60000) return this._inC[kind].v;
+    const S = this._hass.states, E = this._hass.entities || {}, c = this._config;
+    const OUT = /outdoor|outside|esterno|esterna|fuori|giardin|garden|balcon|terrazz|cantina|garage|frigo|fridge|freezer|congel|serra|piscina|pool|forecast|meteo|weather/i;
+    let ex = null; try { ex = c.climate_exclude ? new RegExp(c.climate_exclude, 'i') : null; } catch (er) {}
+    const v = Object.keys(S).filter(id => {
+      const a = S[id].attributes || {}, en = E[id];
+      if (!id.startsWith('sensor.') || a.device_class !== kind || /^sensor\.iphone_/.test(id) || isNaN(parseFloat(S[id].state))) return false;
+      if (en && (en.hidden || en.platform === 'mobile_app' || CALC.has(en.platform))) return false;
+      const nm = a.friendly_name || '';
+      return !OUT.test(id) && !OUT.test(nm) && !(ex && (ex.test(id) || ex.test(nm)));
+    });
+    this._inC[kind] = { t: Date.now(), v }; return v;
+  }
+  _humAvg() {
+    const S = this._hass.states, v = this._indoor('humidity').map(id => parseFloat(S[id].state)).filter(x => x >= 0 && x <= 100);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  }
+  // umidità assoluta (g/m³) da temperatura e umidità relativa
+  _ah(t, rh) { return 6.112 * Math.exp(17.67 * t / (t + 243.5)) * rh * 2.1674 / (273.15 + t); }
+  _outHumLower() {
+    const w = this._st(this._config.weather); if (!w || w.attributes.humidity === undefined || w.attributes.temperature === undefined) return false;
+    const S = this._hass.states, hi = this._indoor('humidity'), ti = this._indoor('temperature'); if (!hi.length || !ti.length) return false;
+    const h = hi.map(id => parseFloat(S[id].state)), t = ti.map(id => parseFloat(S[id].state)), avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+    return this._ah(+w.attributes.temperature, +w.attributes.humidity) < this._ah(avg(t), avg(h)) - 0.5;
+  }
+  // 1.0.0-beta.12 · "stai arieggiando": finestre aperte (se hai i contatti) oppure, senza contatti, temperatura che scende
+  // di almeno 3 °C in un'ora o umidità assoluta che cala di 0,3 g/m³ in pochi minuti. Spegni con airing: false
+  _airing(now) {
+    const c = this._config; if (c.airing === false) return null;
+    const S = this._hass.states, tms = now.getTime();
+    const open = Object.keys(S).filter(id => id.startsWith('binary_sensor.') && S[id].state === 'on' && S[id].attributes.device_class === 'window');
+    if (open.length) {
+      const since = Math.min(...open.map(id => new Date(S[id].last_changed).getTime()));
+      this._airS = { by: 'contact', since, n: open.length, last: tms }; return this._airS;
+    }
+    const tIds = this._indoor('temperature').slice(0, 10), hIds = this._indoor('humidity').slice(0, 10), ids = [...tIds, ...hIds];
+    if (ids.length) {
+      const e = this._ws('air:h', 120000, () => ({ type: 'history/history_during_period', start_time: new Date(Date.now() - 3900000).toISOString(), end_time: new Date().toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true }));
+      const D = e.data || {}, ser = id => (D[id] || []).map(q => ({ t: (q.lu ? q.lu * 1000 : new Date(q.last_updated || 0).getTime()), v: parseFloat(q.s ?? q.state) })).filter(q => !isNaN(q.v) && q.t);
+      let hit = false;
+      tIds.forEach(id => { const a = ser(id); if (a.length < 2) return; const cur = parseFloat(S[id].state), mx = Math.max(...a.filter(q => q.t > tms - 3600000).map(q => q.v)); if (mx - cur >= 3) hit = true; });
+      hIds.forEach(id => {
+        const a = ser(id).filter(q => q.t > tms - 600000); if (a.length < 2) return;
+        const tId = tIds.find(x => x.replace(/^sensor\./, '').replace(/_?(temperature|temperatura)$/, '') === id.replace(/^sensor\./, '').replace(/_?(humidity|umidita)$/, '')), T = tId ? parseFloat(S[tId].state) : NaN;
+        if (isNaN(T)) return;
+        const cur = parseFloat(S[id].state), mx = Math.max(...a.map(q => q.v));
+        if (this._ah(T, mx) - this._ah(T, cur) >= 0.3) hit = true;
+      });
+      if (hit) { if (!this._airS || tms - this._airS.last > 1200000) this._airS = { by: 'drop', since: tms - 540000 }; this._airS.last = tms; }
+    }
+    // resta "in corso" ancora 20 minuti dopo l'ultima conferma, così non lampeggia
+    return this._airS && tms - this._airS.last < 1200000 ? this._airS : null;
+  }
   _alerts(now) {
     const S = this._hass.states, items = [], c = this._config;
     const E = this._hass.entities || {}, DV = this._hass.devices || {};
@@ -2407,18 +2499,17 @@ class IsolaCard extends HTMLElement {
     Object.keys(S).forEach(id => {
       const st = S[id]; if (st.state !== 'unavailable' || !DOM.includes(id.split('.')[0]) || /^sensor\.iphone_/.test(id)) return;
       if (now - new Date(st.last_changed).getTime() < 600000) return;
-      const en = E[id]; if (en && (en.hidden || en.entity_category || en.platform === 'mobile_app')) return;
+      const en = E[id]; if (en && (en.hidden || en.entity_category || en.platform === 'mobile_app' || CALC.has(en.platform))) return;
       const dev = en && en.device_id ? DV[en.device_id] : null, key = dev ? en.device_id : id;
       (off[key] = off[key] || { name: dev ? (dev.name_by_user || dev.name || id) : (st.attributes.friendly_name || id), n: 0 }).n++;
     });
     Object.values(off).sort((a, b) => b.n - a.n).slice(0, 4).forEach(g => items.push({ sev: 2, icon: 'offline', t: g.name, s: g.n > 1 ? g.n + ' entità non disponibili' : 'Non disponibile' }));
     // batterie
-    Object.keys(S).forEach(id => {
-      const st = S[id], a = st.attributes || {}, en = E[id]; if (en && (en.hidden || en.platform === 'mobile_app')) return;
-      if (/^sensor\.iphone_/.test(id)) return;
-      if (id.startsWith('sensor.') && a.device_class === 'battery' && a.unit_of_measurement === '%') { const v = parseFloat(st.state); if (!isNaN(v) && v <= 20) items.push({ sev: v <= 10 ? 3 : 2, icon: 'batlow', t: a.friendly_name || id, s: 'Batteria al ' + Math.round(v) + '%' }); }
-      else if (id.startsWith('binary_sensor.') && a.device_class === 'battery' && st.state === 'on') items.push({ sev: 2, icon: 'batlow', t: a.friendly_name || id, s: 'Batteria scarica' });
-    });
+    this._batList().forEach(x => { if (x.bin) items.push({ sev: 2, icon: 'batlow', t: x.name, s: 'Batteria scarica' }); else if (x.v <= 20) items.push({ sev: x.v <= 10 ? 3 : 2, icon: 'batlow', t: x.name, s: 'Batteria al ' + Math.round(x.v) + '%' }); });
+    // umidità alta in casa: non mentre stai arieggiando (in quel caso lo dico io)
+    const ar = this._airing(now), hum = this._humAvg();
+    if (ar) items.push({ sev: 1, pri: 4, icon: 'window', t: 'Stai arieggiando da ' + Math.max(1, Math.round((now - ar.since) / 60000)) + ' min', s: ar.by === 'contact' ? (ar.n === 1 ? '1 finestra aperta' : ar.n + ' finestre aperte') : 'Ho visto scendere temperatura e umidità' });
+    else if (hum !== null && hum >= (+c.humidity_high || 65)) items.push({ sev: 1, pri: 4, icon: 'drop', t: 'Umidità alta in casa', s: Math.round(hum) + '% in media' + (this._outHumLower() ? ' · fuori è più asciutto: puoi arieggiare' : '') });
     const upd = Object.keys(S).filter(id => id.startsWith('update.') && S[id].state === 'on').length;
     if (upd) items.push({ sev: 1, icon: 'update', t: upd === 1 ? '1 aggiornamento disponibile' : upd + ' aggiornamenti disponibili', s: 'Impostazioni › Aggiornamenti', go: '/config/updates' });
     const bk = Object.keys(S).find(id => /^sensor\.backup_last_successful_automatic_backup/.test(id));
@@ -2749,7 +2840,7 @@ class IsolaCard extends HTMLElement {
     // avvisi veri (manutenzione, dispositivi non disponibili, batterie, aggiornamenti…)
     (this._alItems || []).forEach(i => {
       const ar = i.act && this._armed === 'al:' + i.act;
-      row(i.icon, i.t, i.s, i.act ? B('alrun', ar ? 'Conferma' : i.actLabel, `data-id="${i.act}"`) : i.go ? B('go', 'Apri', `data-to="${i.go}"`) : null, i.sev >= 3 ? false : undefined, i.sev >= 3 ? 2 : i.sev === 2 ? 5 : 8);
+      row(i.icon, i.t, i.s, i.act ? B('alrun', ar ? 'Conferma' : i.actLabel, `data-id="${i.act}"`) : i.go ? B('go', 'Apri', `data-to="${i.go}"`) : null, i.sev >= 3 ? false : undefined, i.pri !== undefined ? i.pri : i.sev >= 3 ? 2 : i.sev === 2 ? 5 : 8);
     });
     return rows.sort((a, b) => a.pri - b.pri);
   }
@@ -2835,13 +2926,17 @@ class IsolaCard extends HTMLElement {
     const hNow = (now - day0) / 3600000, i0 = Math.floor(hNow);
     let soc = isNaN(bt.soc) ? null : bt.soc, until = null, full = null;
     const proj = new Array(48).fill(null);
+    // l'ora in corso: metà previsione, metà quello che il sole sta producendo davvero; la carica non supera la potenza massima (battery_max_charge_w)
+    const pvNow = c.pv_power ? this._watts(c.pv_power) : null, maxChg = +c.battery_max_charge_w || 0;
     if (soc !== null) {
       let wh = soc / 100 * capWh; proj[i0] = soc;
       for (let i = i0; i < Math.min(48, i0 + 30); i++) {
-        const frac = i === i0 ? 1 - (hNow - i0) : 1, net = (fc[i] - base) * frac, before = wh;
+        const fv = i === i0 && pvNow !== null && hasFc ? (fc[i] + pvNow) / 2 : fc[i];
+        let pw = fv - base; if (maxChg && pw > maxChg) pw = maxChg;
+        const frac = i === i0 ? 1 - (hNow - i0) : 1, net = pw * frac, before = wh;
         wh = Math.max(minS / 100 * capWh, Math.min(capWh, wh + net));
         if (!until && net < 0 && wh <= minS / 100 * capWh + 1 && before > wh) { const f = (before - minS / 100 * capWh) / -net; until = H(i + (i === i0 ? hNow - i0 : 0) + f * frac); }
-        if (!full && net > 0 && wh >= capWh - 1 && before < capWh) full = H(i + 1);
+        if (!full && net > 0 && wh >= capWh - 1 && before < capWh) full = H((i === i0 ? hNow : i) + (capWh - before) / pw);
         proj[i + 1] = wh / capWh * 100;
       }
     }
@@ -2861,7 +2956,7 @@ class IsolaCard extends HTMLElement {
       }
       if (b && b.pct >= 30) best.push({ name: a.name, from: (b.s >= 24 ? 'domani ' : '') + String(b.s % 24).padStart(2, '0') + ':00', pct: b.pct, now: b.s === i0 });
     }
-    const v = { fc, hasFc, actual, socH, proj, base, soc, until: soc !== null ? fmt(until) : null, full: soc !== null && soc < 99 ? fmt(full) : null, best, i0, hNow,
+    const v = { fc, hasFc, fullAt: full, actual, socH, proj, base, soc, until: soc !== null ? fmt(until) : null, full: soc !== null && soc < 99 ? fmt(full) : null, best, i0, hNow,
       fcToday: fc.slice(0, 24).reduce((a, b) => a + b, 0), fcTom: fc.slice(24).reduce((a, b) => a + b, 0), loading: !hs.data };
     if (hs.data && (fw.data || fw.err)) this._planC = { t: now.getTime(), v };
     return v;

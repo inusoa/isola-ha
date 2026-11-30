@@ -19,7 +19,7 @@ const D = {
   'Tutto al suo posto': 'Everything in place',
   'Finestra cucina aperta.': 'Kitchen window open.',
   'Finestre aperte:': 'Open windows:', 'Finestra aperta:': 'Open window:', 'Aperte:': 'Open:',
-  'finestre aperte.': 'windows open.', 'finestre aperte': 'windows open', 'finestra aperta': 'window open',
+  'finestre aperte.': 'windows open.', 'Umidità alta in casa': 'High humidity indoors', 'Ho visto scendere temperatura e umidità': 'I saw temperature and humidity drop', 'Al tramonto': 'At sunset', 'piena entro sera': 'full by evening', 'finestre aperte': 'windows open', 'finestra aperta': 'window open',
   'Finestra aperta · luci spente': 'Window open · lights off', 'Luci spente · finestra aperta': 'Lights off · window open',
   'Luci spente · clima acceso': 'Lights off · AC on',
   'Porte e finestre chiuse': 'Doors and windows closed', 'Porte e finestre': 'Doors and windows',
@@ -226,6 +226,10 @@ const D = {
 };
 // frasi con numeri o nomi in mezzo
 const P = [
+  // beta.12
+  [/^Stai arieggiando da (\d+) min$/, 'Airing for $1 min'], [/^(\d+) finestre aperte$/, '$1 windows open'], [/^1 finestra aperta$/, '1 window open'],
+  [/^(\d+)% in media( · fuori è più asciutto: puoi arieggiare)?$/, (m, a, b) => a + '% on average' + (b ? ' · it is drier outside: you can air the house' : '')],
+  [/^Dispositivi con sensore (oggi|questo mese|nel bimestre):/, (m, k) => 'Devices with a sensor ' + ({ oggi: 'today', 'questo mese': 'this month', 'nel bimestre': 'this billing period' })[k] + ':'],
   // beta.11
   [/^Attiva (\p{Lu}.*)$/u, 'Start $1'], [/^(.+) attiva$/, '$1 is on'], [/^(.+) in avvio…$/, 'Starting $1…'],
   [/^Altri (\d+)$/, '$1 more'],

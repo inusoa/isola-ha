@@ -49,6 +49,7 @@ Da Isola si apre Isola Live con un tocco: la stessa casa, su qualsiasi schermo.
 - **La casa che impara:** guarda le ultime quattro settimane e propone quello che fate di solito a quell'ora ("Di solito verso le 19:40 accendi la lampada del divano."). Propone soltanto: decidi tu con un tocco, e ogni abitudine si può spegnere.
 - **Diario:** chi è uscito e rientrato, campanello, serrature, allarme, robot e lavatrice, ora per ora. Se un'integrazione si scollega e si ricollega non compaiono eventi finti.
 - **Parla con la casa:** Assist dentro Isola, scritto o a voce, con le risposte lette ad alta voce se vuoi.
+- **Aria e batterie:** se l'umidità media in casa è alta lo dice, e se in quel momento stai arieggiando (finestra aperta o, anche senza sensori sulle finestre, temperatura e umidità che scendono di colpo) dice da quanto tempo invece di darti l'allarme. Le batterie sono una per dispositivo, senza la batteria di casa e senza i sensori calcolati.
 - **Energia:** flusso sole → casa → batteria → rete in tempo reale, consumi dei dispositivi, produzione di oggi, bolletta e storico. Il **piano della giornata** mostra il sole previsto, fino a che ora basta la batteria e quando conviene avviare lavatrice e lavastoviglie.
 - **Sicurezza:** allarme in un tocco, telecamere, porte e finestre aperte, serrature.
 - **Stanze:** ogni area di Home Assistant diventa una stanza con il suo ritaglio della foto, luci (con regolazione dell'intensità), clima, TV e dispositivi. Il termostato del riscaldamento è riconosciuto da solo, con **Manuale** e **Programma**.
@@ -291,6 +292,11 @@ Tutto quello che scrivi nella card ha la precedenza su ciò che Isola trova da s
 | `pv_power` / `pv_today` | `sensor.inverter_potenza` | Fotovoltaico: potenza attuale e produzione di oggi (se non lo scrivi, vale il sensore di potenza del cruscotto Energia) |
 | `battery_soc` / `battery_power` | `sensor.batteria_livello` | Batteria di casa: livello (%) e potenza |
 | `battery_invert` | `true` | Se la tua batteria segna la carica come negativa |
+| `battery_max_charge_w` | `3500` | Potenza massima con cui la batteria si carica: rende più realistica la previsione "Al tramonto ≈ X%" |
+| `battery_hide` | `'_2$|vecchio'` | Espressione per nascondere da batterie e avvisi i sensori doppi o che non vuoi controllare (la batteria di casa è già esclusa) |
+| `humidity_high` | `65` | Sopra questa umidità media in casa compare l'avviso "Umidità alta" |
+| `climate_exclude` | `'cantina|bagno'` | Sensori di temperatura e umidità da non contare come "dentro casa" (esterno, cantina, garage e frigo sono già esclusi) |
+| `airing` | `false` | Spegne il riconoscimento di quando stai arieggiando |
 | `scenes` | vedi sotto | Pulsanti scena (Esco, Notte, …) |
 | `waste` | `{ today: sensor.raccolta_oggi, tomorrow: sensor.raccolta_domani, from: 17, to: 20 }` | Raccolta differenziata nel calendario della Home (i due sensori dicono cosa si espone oggi e domani) |
 | `calendars` | `[{ entity: calendar.famiglia, name: Famiglia, color: '#5ED3C3' }]` | Calendari da mostrare (se non lo scrivi: tutti quelli di Home Assistant) |
